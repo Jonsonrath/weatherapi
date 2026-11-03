@@ -1,0 +1,6 @@
+@WetterspitzeWebAPI_HostAddress = http://localhost:5030
+
+GET {{WetterspitzeWebAPI_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###
