@@ -27,6 +27,7 @@ env:
 on:
   push:
     branches: [ "main" ]
+    tags: [ "v*" ]
   workflow_dispatch:
 
 permissions:
@@ -86,3 +87,47 @@ jobs:
           app-name: ${{ env.AZURE_WEBAPP_NAME }}
           publish-profile: ${{ secrets.AZURE_WEB_APP_PUBLIC_PROFILE }}
           package: ${{ env.AZURE_WEBAPP_PACKAGE_PATH }}
+
+      - name: Smoke-Test der API
+        uses: jtalk/url-health-check-action@v5
+        with:
+          url: ${{ steps.deploy-to-webapp.outputs.webapp-url }}/WeatherForecast
+          max-attempts: 10      # Free-Tier-App braucht bis zu ~1 Min zum Aufwachen
+          retry-delay: 10s
+
+  release:
+    runs-on: ubuntu-latest
+    needs: deploy
+    if: startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: write
+    steps:
+      - name: Artefakt herunterladen
+        uses: actions/download-artifact@v4
+        with:
+          name: .net-app
+          path: app
+
+      - name: ZIP-Datei erstellen
+        run: |
+          cd app
+          zip -r ../weather-api-${{ github.ref_name }}.zip .
+
+      - name: Release erstellen
+        uses: softprops/action-gh-release@v3
+        with:
+          files: weather-api-${{ github.ref_name }}.zip
+          generate_release_notes: true
+
+  notify:
+    runs-on: ubuntu-latest
+    needs: [ build, deploy, release ]
+    if: always()
+    steps:
+      - name: Discord-Nachricht senden
+        uses: sarisia/actions-status-discord@v1
+        with:
+          webhook: ${{ secrets.DISCORD_WEBHOOK }}
+          status: ${{ contains(needs.*.result, 'failure') && 'failure' || 'success' }}
+          title: "Weather-API: ${{ github.ref_name }}"
+          description: "Ausgelöst von ${{ github.actor }}"
